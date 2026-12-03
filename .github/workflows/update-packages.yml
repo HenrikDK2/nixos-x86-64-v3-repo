@@ -54,11 +54,8 @@ jobs:
       - name: Update flake inputs
         run: nix flake update
 
-      # bash, curl, jq, find and coreutils are already on ubuntu-latest, so no
-      # `nix shell` wrapper is needed (it re-fetched them on every run).
       - name: Update package releases
-        shell: bash
-        run: bash .github/scripts/update-releases.sh
+        run: nix develop .#release-updater --command python .github/scripts/update-releases.py
 
       # Runs even if some packages failed, so successful updates are not lost.
       # Commits locally and pushes to `staging` ONLY. main moves in the
@@ -75,9 +72,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Pathspec magic: plain `pkgs/**/release.json` only matches one level
-          # deep in bash without globstar and misses nested packages.
-          git add -- flake.lock ':(glob)pkgs/**/release.json'
+          git add -- flake.lock ':(glob)pkgs/*/default.nix'
 
           if git diff --cached --quiet; then
             echo "No updates available."
@@ -91,7 +86,7 @@ jobs:
           fi
 
           if ! git diff --cached --quiet; then
-            echo "release.json changed:"
+            echo "Package release pins changed:"
             git diff --cached --name-only
             body="$(cat "$RUNNER_TEMP/updated.txt" 2>/dev/null || true)"
             git commit -m "Update package releases" -m "$body"

@@ -35,6 +35,20 @@ profiles, use `cargoOptLevel`, `cargoLto`, and `cargoCodegenUnits`. An explicit
 Cargo optimization level takes precedence over `optLevel` for Rust.
 For CMake, `cmakeIpo = true` enables interprocedural optimization.
 
-Mesa shows an upstream override. Proton installs a pinned prebuilt archive directly and sets
-`cache = false`. The kernel exposes its upstream package set and uses
+Mesa shows an upstream override. The kernel exposes its upstream package set and uses
 `buildTarget = packages: packages.kernel;` to select the derivation.
+
+### GitHub release binaries
+
+A prebuilt archive uses the same one-file layout. Define
+`githubReleaseBinary { name = recipeName; repo = "owner/project"; ... }`
+in `pkgs/<name>/default.nix`. See the [Proton recipe](pkgs/proton-cachyos-x86_64-v3/default.nix) for a complete example.
+
+- `assetPattern` matches the entire asset filename. Exactly one asset must match.
+- `versionPattern` matches the entire release tag. Its one capture group becomes
+  the package version. It defaults to the whole tag.
+- `release` is a literal attribute set containing `version`, `tag`, `asset`,
+  `hash` (downloaded archive), and `outHash` (installed tree). CI rewrites
+  this block. An empty `outHash` requests a new measurement.
+- `postFetch` is optional. Use it when the unpacked archive needs a different
+  layout. The updater runs the same transformation as the installed package.

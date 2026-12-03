@@ -35,6 +35,16 @@
       packages.${system} = targets;
       cachePackages.${system} = lib.filterAttrs (name: _: recipes.${name}.cache) targets;
 
+      releaseUpdates.${system} = lib.mapAttrs (_: recipe: recipe.update)
+        (lib.filterAttrs (_: recipe: recipe.update != null) recipes);
+
+      devShells.${system}.release-updater = pkgs.mkShellNoCC {
+        packages = [ (pkgs.python3.withPackages (ps: [
+          ps.tree-sitter
+          ps.tree-sitter-grammars.tree-sitter-nix
+        ])) ];
+      };
+
       checks.${system} = {
         recipes = import ./tests/recipes.nix {
           inherit pkgs tune;
