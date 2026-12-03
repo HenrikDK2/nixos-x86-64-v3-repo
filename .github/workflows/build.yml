@@ -88,12 +88,12 @@ jobs:
 
           for package in "${packages[@]}"; do
             echo "::group::Checking $package"
-            attr=".#cachePackages.x86_64-linux.${package}"
+            attr=".#cachePackages.x86_64-linux.$(jq -Rn --arg name "$package" '$name')"
 
             # Work out every output path without building anything.
             # Evaluating drvPath writes the .drv to the local store.
             if ! drv="$(nix eval --raw "${attr}.drvPath")" \
-              || ! mapfile -t all_outs < <(nix-store -q --outputs "$drv"); then
+              || ! all_outs="$(nix-store -q --outputs "$drv")" || [[ -z "$all_outs" ]]; then
               echo "::warning::Failed to evaluate outputs for $package"
               failed_packages+=("$package (eval)")
               echo "::endgroup::"
@@ -101,7 +101,7 @@ jobs:
             fi
 
             # Debug outputs are never pushed, so they don't count as missing.
-            mapfile -t wanted < <(printf '%s\n' "${all_outs[@]}" | grep -v -- '-debug$' || true)
+            mapfile -t wanted < <(grep -v -- '-debug$' <<< "$all_outs" || true)
 
             missing=()
             for path in "${wanted[@]}"; do
