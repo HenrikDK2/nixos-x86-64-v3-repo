@@ -10,5 +10,11 @@ in {
     cargoOptLevel = 3;
     cargoLto = "fat";
     cargoCodegenUnits = 1;
-  } (upstream.overrideAttrs (_: { pname = recipeName; }));
+  } (upstream.overrideAttrs (old: {
+    pname = recipeName;
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace apps/linows/gpui/src/main.rs \
+        --replace-fail 'linows_backend::clipboard::start_monitor();' ""
+    '';
+  }));
 }
