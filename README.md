@@ -35,7 +35,6 @@ profiles, use `cargoOptLevel`, `cargoLto`, and `cargoCodegenUnits`. An explicit
 Cargo optimization level takes precedence over `optLevel` for Rust.
 For CMake, `cmakeIpo = true` enables interprocedural optimization.
 
-Mesa shows an upstream override, and Low Latency Layer shows a CMake source
-build. Proton installs a pinned prebuilt archive directly and sets
+Mesa shows an upstream override. Proton installs a pinned prebuilt archive directly and sets
 `cache = false`. The kernel exposes its upstream package set and uses
 `buildTarget = packages: packages.kernel;` to select the derivation.

@@ -5,11 +5,6 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel";
     lookapp.url = "github:kunkka19xx/look";
-
-    low-latency-layer = {
-      url = "github:Korthos-Software/low_latency_layer";
-      flake = false;
-    };
   };
 
   outputs = { self, nixpkgs, ... }@inputs:
