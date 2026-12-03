@@ -66,8 +66,10 @@ if [[ "$version" == "$old_version" &&
       "$updated_at" == "$old_updated" &&
       -n "$old_hash" &&
       ( -z "$digest" || "$digest" == "$old_digest" ) ]]; then
-  echo "Already current: $version"
-  exit 0
+  if [[ ! -f "$dir/prepare-tree.sh" ]] || jq -e '.outHash | strings | test("^sha256-[A-Za-z0-9+/]{43}=$")' "$output" >/dev/null; then
+    echo "Already current: $version"
+    exit 0
+  fi
 fi
 
 echo "Updating ${old_version:-<none>} -> $version ($name)"
@@ -99,6 +101,19 @@ jq -n \
   '{version: $version, tag: $tag, asset: $asset, url: $url,
     hash: $hash, digest: $digest,
     assetId: $assetId, updatedAt: $updatedAt}' > "$tmp"
+if [[ -f "$dir/prepare-tree.sh" ]]; then
+  scratch="$(mktemp -d)"
+  trap 'rm -rf -- "$scratch"; rm -f -- "$tmp"' EXIT
+  archive="$(nix store prefetch-file --json --expected-hash "$hash" "$url" | jq -er '.storePath')"
+  export out="$scratch/tree"
+  mkdir "$out"
+  tar -xf "$archive" -C "$out"
+  chmod -R u+w "$out"
+  bash -eu "$dir/prepare-tree.sh"
+  out_hash="$(nix hash path "$out")"
+  jq --arg hash "$out_hash" '.outHash = $hash' "$tmp" > "$scratch/release.json"
+  cat "$scratch/release.json" > "$tmp"
+fi
 mv "$tmp" "$output"
 
 echo "$(basename "$dir") ${old_version:-new} -> $version" >> "$RUNNER_TEMP/updated.txt"

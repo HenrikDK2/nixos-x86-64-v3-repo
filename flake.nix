@@ -46,6 +46,8 @@
           inherit pkgs;
           kernel = targets.linux-cachyos-latest-lto-x86_64-v3;
         };
+
+        proton-release = targets.proton-cachyos-x86_64-v3;
       };
 
       nixosModules.default = import ./modules {
