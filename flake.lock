@@ -53,22 +53,6 @@
         "type": "github"
       }
     },
-    "low-latency-layer": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1781781686,
-        "narHash": "sha256-bhrgpTiyxil3mlzgWWf0r7LUasHzXIUctoaEQvCKWXE=",
-        "owner": "Korthos-Software",
-        "repo": "low_latency_layer",
-        "rev": "3138b14ebd059cd540444771dd184fbf7ead2a12",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Korthos-Software",
-        "repo": "low_latency_layer",
-        "type": "github"
-      }
-    },
     "nix-cachyos-kernel": {
       "inputs": {
         "flake-compat": "flake-compat",
@@ -152,30 +136,11 @@
         "type": "github"
       }
     },
-    "proton-cachyos": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1792531046,
-        "narHash": "sha256-vDR9XIuVI7IRZ/cz4TcIP8q1lD9Bbe2lCFXZvTIQGZw=",
-        "owner": "CachyOS",
-        "repo": "proton-cachyos",
-        "rev": "55e91915c43ab921778f57b358a27eee30705a0f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "CachyOS",
-        "ref": "cachyos_main",
-        "repo": "proton-cachyos",
-        "type": "github"
-      }
-    },
     "root": {
       "inputs": {
         "lookapp": "lookapp",
-        "low-latency-layer": "low-latency-layer",
         "nix-cachyos-kernel": "nix-cachyos-kernel",
-        "nixpkgs": "nixpkgs_3",
-        "proton-cachyos": "proton-cachyos"
+        "nixpkgs": "nixpkgs_3"
       }
     },
     "rust-overlay": {

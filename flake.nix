@@ -5,16 +5,6 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel";
     lookapp.url = "github:kunkka19xx/look";
-
-    proton-cachyos = {
-      url = "github:CachyOS/proton-cachyos/cachyos_main";
-      flake = false;
-    };
-
-    low-latency-layer = {
-      url = "github:Korthos-Software/low_latency_layer";
-      flake = false;
-    };
   };
 
   outputs = { self, nixpkgs, ... }@inputs:
@@ -27,101 +17,52 @@
 
       cachyosOverlay = inputs.nix-cachyos-kernel.overlays.pinned;
 
-      packageNames =
-        let
-          entries = builtins.readDir ./pkgs;
-        in
-        builtins.filter
-          (name: entries.${name} == "directory")
-          (builtins.attrNames entries);
-
-      myOverlay = final: prev:
-        builtins.listToAttrs (
-          map
-            (name:
-              let
-                path = ./pkgs + "/${name}";
-                packageFunction = import path;
-                packageArgs = builtins.functionArgs packageFunction;
-
-                callArgs =
-                  if builtins.hasAttr "inputs" packageArgs
-                  then { inherit inputs; }
-                  else {};
-              in
-              {
-                inherit name;
-                value = final.callPackage path callArgs;
-              }
-            )
-            packageNames
-        );
+      inherit (nixpkgs) lib;
+      tune = import ./lib/tune.nix { inherit lib; };
+      recipesFor = import ./lib/recipes.nix {
+        inherit lib inputs tune;
+        packageDir = ./pkgs;
+      };
 
       combinedOverlay = final: prev:
-        (cachyosOverlay final prev)
-        // (myOverlay final prev);
+        cachyosOverlay final prev // lib.mapAttrs (_: recipe: recipe.package) (recipesFor final);
 
-      # Cache packages by default unless explicitly disabled.
-      cacheBinary = name:
-        let
-          package = pkgs.${name};
-        in
-        package.passthru.cache-binary or true;
-
+      recipes = recipesFor pkgs;
+      targets = lib.mapAttrs (name: recipe: recipe.buildTarget pkgs.${name}) recipes;
     in
     {
       overlays.default = combinedOverlay;
+      packages.${system} = targets;
+      cachePackages.${system} = lib.filterAttrs (name: _: recipes.${name}.cache) targets;
 
-      packages.${system} =
-        builtins.listToAttrs (
-          map
-            (name: {
-              inherit name;
-              value =
-                if name == "linux-cachyos-latest-lto-x86_64-v3"
-                then pkgs.${name}.kernel
-                else pkgs.${name};
-            })
-            packageNames
-        );
+      releaseUpdates.${system} = lib.mapAttrs (_: recipe: recipe.update)
+        (lib.filterAttrs (_: recipe: recipe.update != null) recipes);
 
-      # Only packages enabled for Cachix publishing.
-      # Defaults to enabled when passthru.cache-binary is absent.
-      cachePackages.${system} =
-        builtins.listToAttrs (
-          builtins.filter
-            (entry: entry != null)
-            (
-              map
-                (name:
-                  if cacheBinary name then {
-                    inherit name;
-                    value =
-                      if name == "linux-cachyos-latest-lto-x86_64-v3"
-                      then pkgs.${name}.kernel
-                      else pkgs.${name};
-                  }
-                  else null
-                )
-                packageNames
-            )
-        );
+      devShells.${system}.release-updater = pkgs.mkShellNoCC {
+        packages = [ (pkgs.python3.withPackages (ps: [
+          ps.tree-sitter
+          ps.tree-sitter-grammars.tree-sitter-nix
+        ])) ];
+      };
 
-      nixosModules.default = { ... }: {
-        nixpkgs.overlays = [ self.overlays.default ];
-
-        # Make the lookapp Home Manager options available to every HM user.
-        home-manager.sharedModules = [ inputs.lookapp.homeModules.default ];
-
-        nix.settings = {
-          extra-substituters = [
-            "https://nixos-x86-64-v3-repo.cachix.org"
-          ];
-
-          extra-trusted-public-keys = [
-            "nixos-x86-64-v3-repo.cachix.org-1:5cNXpGpvFb1eY+WXd9Sm8wdBlU84lhyy8AWI5F1ySJs="
-          ];
+      checks.${system} = {
+        recipes = import ./tests/recipes.nix {
+          inherit pkgs tune;
+          packages = targets;
+          cachePackages = self.cachePackages.${system};
         };
+
+        kernel-layout = import ./tests/kernel-layout.nix {
+          inherit pkgs;
+          kernel = targets.linux-cachyos-latest-lto-x86_64-v3;
+        };
+
+        proton-release = targets.proton-cachyos-x86_64-v3;
+      };
+
+      nixosModules.default = import ./modules {
+        overlay = self.overlays.default;
+        lookappModule = inputs.lookapp.homeModules.default;
       };
     };
 }

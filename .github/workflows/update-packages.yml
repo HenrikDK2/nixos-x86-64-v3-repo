@@ -9,6 +9,10 @@ on:
     branches: [main]
     paths:
       - "flake.nix"
+      - "lib/**"
+      - "modules/**"
+      - "tests/**"
+      - ".github/scripts/**"
       - "pkgs/**"
       - "patches/**"
       - ".github/workflows/build.yml"
@@ -50,152 +54,8 @@ jobs:
       - name: Update flake inputs
         run: nix flake update
 
-      # bash, curl, jq, find and coreutils are already on ubuntu-latest, so no
-      # `nix shell` wrapper is needed (it re-fetched them on every run).
       - name: Update package releases
-        shell: bash
-        run: |
-          set -uo pipefail   # no -e here: one broken package must not stop the rest
-
-          updated_file="$RUNNER_TEMP/updated.txt"
-          failed_file="$RUNNER_TEMP/failed.txt"
-          : > "$updated_file"
-          : > "$failed_file"
-
-          update_one() {
-            local manifest="$1" dir output api regex version_filter
-            local auth=() release tag version matches count asset name url digest
-            local asset_id updated_at
-            local old_version="" old_url="" old_hash="" old_digest=""
-            local old_asset_id="" old_updated="" hash tmp
-
-            dir="$(dirname "$manifest")"
-            output="$dir/release.json"
-
-            api="$(jq -er '.releaseApi' "$manifest")"
-            regex="$(jq -er '.assetRegex' "$manifest")"
-            version_filter="$(jq -er '.versionJq' "$manifest")"
-
-            # Authenticated requests get a far higher GitHub API rate limit.
-            if [[ "$api" == https://api.github.com/* && -n "${GH_TOKEN:-}" ]]; then
-              auth=(-H "Authorization: Bearer $GH_TOKEN")
-            fi
-
-            release="$(curl -fsSL \
-              --retry 3 --retry-all-errors --max-time 60 \
-              --user-agent "nixos-package-updater" \
-              -H "Accept: application/vnd.github+json" \
-              "${auth[@]}" "$api")"
-
-            tag="$(jq -er '.tag_name' <<< "$release")"
-            version="$(jq -er "$version_filter" <<< "$release")"
-
-            if [[ -z "$version" || "$version" == "null" ]]; then
-              echo "::error::Empty version for $dir (check versionJq)"
-              return 1
-            fi
-
-            matches="$(jq -c --arg regex "$regex" \
-              '[.assets[] | select(.name | test($regex))]' <<< "$release")"
-            count="$(jq -r 'length' <<< "$matches")"
-
-            if [[ "$count" != 1 ]]; then
-              echo "::error::Expected one asset for $dir, found $count"
-              jq -r '.[].name' <<< "$matches"
-              return 1
-            fi
-
-            asset="$(jq -c '.[0]' <<< "$matches")"
-            name="$(jq -er '.name' <<< "$asset")"
-            url="$(jq -er '.browser_download_url' <<< "$asset")"
-            digest="$(jq -r '.digest // empty' <<< "$asset")"
-            # id/updated_at change when an asset is re-uploaded under the same
-            # name and URL, even when GitHub reports no digest for it.
-            asset_id="$(jq -r '.id // empty' <<< "$asset")"
-            updated_at="$(jq -r '.updated_at // empty' <<< "$asset")"
-
-            if [[ -f "$output" ]]; then
-              old_version="$(jq -r '.version // empty' "$output")"
-              old_url="$(jq -r '.url // empty' "$output")"
-              old_hash="$(jq -r '.hash // empty' "$output")"
-              old_digest="$(jq -r '.digest // empty' "$output")"
-              old_asset_id="$(jq -r '.assetId // empty' "$output")"
-              old_updated="$(jq -r '.updatedAt // empty' "$output")"
-            fi
-
-            if [[ "$version" == "$old_version" &&
-                  "$url" == "$old_url" &&
-                  "$asset_id" == "$old_asset_id" &&
-                  "$updated_at" == "$old_updated" &&
-                  -n "$old_hash" &&
-                  ( -z "$digest" || "$digest" == "$old_digest" ) ]]; then
-              echo "Already current: $version"
-              return 0
-            fi
-
-            echo "Updating ${old_version:-<none>} -> $version ($name)"
-
-            # Prefer the digest GitHub already provides; otherwise download and hash.
-            if [[ "$digest" =~ ^sha256:([[:xdigit:]]{64})$ ]]; then
-              hash="$(nix hash convert --hash-algo sha256 --to sri "${BASH_REMATCH[1]}")"
-            else
-              hash="$(nix store prefetch-file --json "$url" | jq -er '.hash')"
-            fi
-
-            if [[ "$hash" != sha256-* ]]; then
-              echo "::error::Unexpected hash '$hash' for $dir"
-              return 1
-            fi
-
-            # Write atomically so a crash never leaves a truncated release.json.
-            tmp="$(mktemp "$dir/.release.XXXXXX")"
-            jq -n \
-              --arg version "$version" \
-              --arg tag "$tag" \
-              --arg asset "$name" \
-              --arg url "$url" \
-              --arg hash "$hash" \
-              --arg digest "$digest" \
-              --arg assetId "$asset_id" \
-              --arg updatedAt "$updated_at" \
-              '{version: $version, tag: $tag, asset: $asset, url: $url,
-                hash: $hash, digest: $digest,
-                assetId: $assetId, updatedAt: $updatedAt}' > "$tmp"
-            mv "$tmp" "$output"
-
-            echo "$(basename "$dir") ${old_version:-new} -> $version" >> "$updated_file"
-          }
-
-          mapfile -d '' manifests < <(
-            find pkgs -type f -name update.json -print0 | sort -z
-          )
-
-          for manifest in "${manifests[@]}"; do
-            dir="$(dirname "$manifest")"
-            echo "::group::Updating $dir"
-            # Subshell with its own -e; deliberately not inside `if`/`||`,
-            # which would silently disable -e.
-            ( set -euo pipefail; update_one "$manifest" )
-            rc=$?
-            if (( rc != 0 )); then
-              echo "$dir" >> "$failed_file"
-            fi
-            echo "::endgroup::"
-          done
-
-          {
-            echo "### Package updates"
-            if [[ -s "$updated_file" ]]; then
-              sed 's/^/- /' "$updated_file"
-            else
-              echo "No package releases changed."
-            fi
-            if [[ -s "$failed_file" ]]; then
-              echo
-              echo "### Failed"
-              sed 's/^/- /' "$failed_file"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: nix develop .#release-updater --command python .github/scripts/update-releases.py
 
       # Runs even if some packages failed, so successful updates are not lost.
       # Commits locally and pushes to `staging` ONLY. main moves in the
@@ -212,9 +72,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Pathspec magic: plain `pkgs/**/release.json` only matches one level
-          # deep in bash without globstar and misses nested packages.
-          git add -- flake.lock ':(glob)pkgs/**/release.json'
+          git add -- flake.lock ':(glob)pkgs/*/default.nix'
 
           if git diff --cached --quiet; then
             echo "No updates available."
@@ -228,7 +86,7 @@ jobs:
           fi
 
           if ! git diff --cached --quiet; then
-            echo "release.json changed:"
+            echo "Package release pins changed:"
             git diff --cached --name-only
             body="$(cat "$RUNNER_TEMP/updated.txt" 2>/dev/null || true)"
             git commit -m "Update package releases" -m "$body"
