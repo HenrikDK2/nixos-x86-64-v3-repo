@@ -28,49 +28,103 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  discover:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      sha: ${{ steps.source.outputs.commit }}
     steps:
-      - name: Checkout publishing script
+      - &checkout_scripts
+        name: Checkout publishing scripts
         uses: actions/checkout@v5
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - name: Checkout package sources
+      - name: Resolve package sources
+        id: source
         uses: actions/checkout@v5
         with:
           path: source
-          persist-credentials: false
-          # Must be the commit the updater staged, not the one that triggered it.
           ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
-      - name: Install Nix
+      - &install_nix
+        name: Install Nix
         uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
-      # skipPush disables the automatic post-job push of every new store
-      # path (build tools like clang-wrapper, sources, .drv files, ...).
-      # The cache is still configured for reading and the auth token is
-      # still set up, so `cachix push` below works.
-      - name: Configure Cachix
+      - name: Evaluate flake
+        working-directory: source
+        run: nix flake check --no-build
+
+      - name: Find packages missing from Cachix
+        id: plan
+        working-directory: source
+        env:
+          CACHE_URL: https://nixos-x86-64-v3-repo.cachix.org
+        run: bash ../.github/scripts/discover-packages.sh
+
+  publish:
+    needs: discover
+    if: needs.discover.outputs.packages != '[]'
+    name: Publish ${{ matrix.package }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.discover.outputs.packages) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - *checkout_scripts
+      - &checkout_source
+        name: Checkout exact package revision
+        uses: actions/checkout@v5
+        with:
+          path: source
+          ref: ${{ needs.discover.outputs.sha }}
+          persist-credentials: false
+
+      - *install_nix
+      - name: Configure Cachix for publishing
         uses: cachix/cachix-action@v17
         with:
           name: nixos-x86-64-v3-repo
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          # Only publish selected output closures.
           skipPush: true
 
-      - name: Check flake
+      - name: Build and publish
+        continue-on-error: ${{ !inputs.strict }}
+        working-directory: source
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: bash ../.github/scripts/publish-packages.sh "$PACKAGE"
+
+  check:
+    needs: [discover, publish]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Require successful discovery and publication
+        if: >-
+          ${{ needs.discover.result != 'success' ||
+              (needs.publish.result != 'success' &&
+               !(needs.publish.result == 'skipped' && needs.discover.outputs.packages == '[]')) }}
+        run: exit 1
+
+      - *checkout_source
+      - *install_nix
+      - name: Configure Cachix for reading
+        uses: cachix/cachix-action@v17
+        with:
+          name: nixos-x86-64-v3-repo
+          skipPush: true
+
+      # The layout check consumes kernel outputs. Running it after the workers
+      # lets this runner download the newly built kernel before promotion.
+      - name: Run flake checks
         working-directory: source
         run: nix flake check
-
-      - name: Build packages and push missing outputs
-        shell: bash
-        env:
-          STRICT: ${{ inputs.strict }}
-          CACHE_URL: https://nixos-x86-64-v3-repo.cachix.org
-        working-directory: source
-        run: bash ../.github/scripts/publish-packages.sh
