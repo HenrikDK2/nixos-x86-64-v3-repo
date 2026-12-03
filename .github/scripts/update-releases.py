@@ -58,12 +58,15 @@ def latest_pin(rule):
         raise ValueError(f"GitHub release request failed for {rule['repo']}")
     release = json.loads(response.stdout)
     tag = release["tag_name"]
-    version = re.fullmatch(rule["versionPattern"], tag)
-    if not version or version.re.groups != 1 or not version[1]:
-        raise ValueError(f"versionPattern must capture one version from {tag!r}")
-    assets = [a for a in release["assets"] if re.fullmatch(rule["assetPattern"], a["name"])]
+    prefix, suffix = rule["tag"].split("{version}")
+    match = re.fullmatch(re.escape(prefix) + "(.+)" + re.escape(suffix), tag)
+    if not match:
+        raise ValueError(f"release tag {tag!r} does not match {rule['tag']!r}")
+    version = match[1]
+    expected = rule["asset"].replace("{version}", version)
+    assets = [a for a in release["assets"] if a["name"] == expected]
     if len(assets) != 1:
-        raise ValueError(f"assetPattern matched {len(assets)} assets in {tag}")
+        raise ValueError(f"expected one asset named {expected!r} in {tag}, found {len(assets)}")
     asset = assets[0]
     digest = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", asset.get("digest") or "")
     if digest:
@@ -71,7 +74,7 @@ def latest_pin(rule):
     else:
         archive_hash = json.loads(run("nix", "store", "prefetch-file", "--json",
                                       asset["browser_download_url"]))["hash"]
-    return dict(version=version[1], tag=tag, asset=asset["name"], hash=archive_hash)
+    return dict(version=version, hash=archive_hash)
 
 
 def update(name, rule, source_root):

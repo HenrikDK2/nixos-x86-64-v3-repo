@@ -21,14 +21,12 @@ in
 githubReleaseBinary {
   name = recipeName;
   repo = "CachyOS/proton-cachyos";
-  assetPattern = "proton-cachyos-[0-9][A-Za-z0-9._-]*-slr-x86_64_v3[.]tar[.]xz";
-  versionPattern = "cachyos-(.+)-slr";
+  tag = "cachyos-{version}-slr";
+  asset = "proton-cachyos-{version}-slr-x86_64_v3.tar.xz";
 
   # CI owns the pin. hash checks the archive and outHash checks the Steam tree.
   release = {
     version = "11.0-20261015";
-    tag = "cachyos-11.0-20261015-slr";
-    asset = "proton-cachyos-11.0-20261015-slr-x86_64_v3.tar.xz";
     hash = "sha256-TxJb19LHJNx9LQVTykLxjGcCKmAG6GKf5/eNFgqevfs=";
     outHash = "sha256-Ywz9BraAoWMnGw5jn89uGs+zuJdLp+8FPIqRlyfdeyc=";
   };

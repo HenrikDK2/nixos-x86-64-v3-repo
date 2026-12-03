@@ -1,17 +1,19 @@
 { fetchurl, fetchzip, lib }:
 
-{ name, repo, assetPattern, versionPattern ? "(.*)", release, postFetch ? "", meta ? {} }:
+{ name, repo, asset, tag ? "{version}", release, postFetch ? "", meta ? {} }:
 
+assert lib.assertMsg (builtins.length (lib.splitString "{version}" tag) == 2) "tag must contain one {version} placeholder";
 let
+  expand = builtins.replaceStrings [ "{version}" ] [ release.version ];
   # Pin the archive separately so the updater and the consumer use identical bytes.
   archive = fetchurl {
-    url = "https://github.com/${repo}/releases/download/${lib.escapeURL release.tag}/${lib.escapeURL release.asset}";
+    url = "https://github.com/${repo}/releases/download/${lib.escapeURL (expand tag)}/${lib.escapeURL (expand asset)}";
     inherit (release) hash;
   };
 in
 {
   cache = false;
-  update = { inherit repo assetPattern versionPattern release; };
+  update = { inherit repo tag asset release; };
   package = fetchzip {
     name = "${name}-${release.version}";
     url = "file://${archive}";
