@@ -110,6 +110,8 @@ if [[ -f "$dir/prepare-tree.sh" ]]; then
   tar -xf "$archive" -C "$out"
   chmod -R u+w "$out"
   bash -eu "$dir/prepare-tree.sh"
+  # fetchzip verifies the installed tree, including the renamed directory and
+  # edited VDF. GitHub’s digest covers the compressed download only.
   out_hash="$(nix hash path "$out")"
   jq --arg hash "$out_hash" '.outHash = $hash' "$tmp" > "$scratch/release.json"
   cat "$scratch/release.json" > "$tmp"

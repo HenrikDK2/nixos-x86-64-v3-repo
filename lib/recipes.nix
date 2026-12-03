@@ -13,6 +13,8 @@ lib.mapAttrs (name: _:
       assert lib.assertMsg (builtins.isBool cache) "pkgs/${name}: cache must be a boolean";
       assert lib.assertMsg (lib.isFunction buildTarget) "pkgs/${name}: buildTarget must be a function";
       { inherit package buildTarget cache; };
+    # callPackage inspects the argument names to inject dependencies. Expose
+    # the original recipe signature through the validation wrapper.
     checked = lib.mirrorFunctionArgs recipe (args:
       builtins.addErrorContext "while reading the recipe in pkgs/${name}"
         (validate (recipe args)));
