@@ -1,40 +1,39 @@
-{ stdenv, fetchurl, ... }:
+{ stdenv, fetchurl, recipeName }:
 
 let
   release = builtins.fromJSON (builtins.readFile ./release.json);
 in
+{
+  cache = false;
+  package = stdenv.mkDerivation {
+    pname = recipeName;
+    version = release.version;
 
-stdenv.mkDerivation {
-  pname = "proton-cachyos-x86_64-v3";
-  version = release.version;
+    src = fetchurl {
+      url = release.url;
+      hash = release.hash;
+    };
 
-  # Don't push to cache binary
-  passthru.cache-binary = false;
+    dontUnpack = true;
+    dontBuild = true;
 
-  src = fetchurl {
-    url = release.url;
-    hash = release.hash;
-  };
+    installPhase = ''
+      mkdir -p "$out/share/steam/compatibilitytools.d"
+      tar -xf "$src" -C "$out/share/steam/compatibilitytools.d"
 
-  dontUnpack = true;
-  dontBuild = true;
+      cd "$out/share/steam/compatibilitytools.d"
+      mv proton-cachyos-*-x86_64_v3 proton-cachyos-x86_64-v3
 
-  installPhase = ''
-    mkdir -p "$out/share/steam/compatibilitytools.d"
-    tar -xf "$src" -C "$out/share/steam/compatibilitytools.d"
+      vdf="proton-cachyos-x86_64-v3/compatibilitytool.vdf"
 
-    cd "$out/share/steam/compatibilitytools.d"
-    mv proton-cachyos-*-x86_64_v3 proton-cachyos-x86_64-v3
+      sed -i -E \
+        's/proton-cachyos-[^"]+-x86_64_v3/proton-cachyos-x86_64-v3/g' \
+        "$vdf"
+    '';
 
-    vdf="proton-cachyos-x86_64-v3/compatibilitytool.vdf"
-
-    sed -i -E \
-      's/proton-cachyos-[^"]+-x86_64_v3/proton-cachyos-x86_64-v3/g' \
-      "$vdf"
-  '';
-
-  meta = {
-    description = "CachyOS Proton for x86_64-v3";
-    platforms = [ "x86_64-linux" ];
+    meta = {
+      description = "CachyOS Proton for x86_64-v3";
+      platforms = [ "x86_64-linux" ];
+    };
   };
 }

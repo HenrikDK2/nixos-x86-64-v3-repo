@@ -6,11 +6,6 @@
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel";
     lookapp.url = "github:kunkka19xx/look";
 
-    proton-cachyos = {
-      url = "github:CachyOS/proton-cachyos/cachyos_main";
-      flake = false;
-    };
-
     low-latency-layer = {
       url = "github:Korthos-Software/low_latency_layer";
       flake = false;
@@ -27,85 +22,27 @@
 
       cachyosOverlay = inputs.nix-cachyos-kernel.overlays.pinned;
 
-      packageNames =
-        let
-          entries = builtins.readDir ./pkgs;
-        in
-        builtins.filter
-          (name: entries.${name} == "directory")
-          (builtins.attrNames entries);
+      inherit (nixpkgs) lib;
+      tune = import ./lib/tune.nix { inherit lib; };
+      directories = lib.filterAttrs
+        (name: type: type == "directory" && builtins.pathExists (./pkgs + "/${name}/default.nix"))
+        (builtins.readDir ./pkgs);
 
-      myOverlay = final: prev:
-        builtins.listToAttrs (
-          map
-            (name:
-              let
-                path = ./pkgs + "/${name}";
-                packageFunction = import path;
-                packageArgs = builtins.functionArgs packageFunction;
-
-                callArgs =
-                  if builtins.hasAttr "inputs" packageArgs
-                  then { inherit inputs; }
-                  else {};
-              in
-              {
-                inherit name;
-                value = final.callPackage path callArgs;
-              }
-            )
-            packageNames
-        );
+      recipesFor = final: lib.mapAttrs (name: _:
+        lib.callPackageWith (final // { inherit inputs tune; recipeName = name; })
+          (./pkgs + "/${name}") {}
+      ) directories;
 
       combinedOverlay = final: prev:
-        (cachyosOverlay final prev)
-        // (myOverlay final prev);
+        cachyosOverlay final prev // lib.mapAttrs (_: recipe: recipe.package) (recipesFor final);
 
-      # Cache packages by default unless explicitly disabled.
-      cacheBinary = name:
-        let
-          package = pkgs.${name};
-        in
-        package.passthru.cache-binary or true;
-
+      recipes = recipesFor pkgs;
+      targets = lib.mapAttrs (name: recipe: (recipe.buildTarget or lib.id) pkgs.${name}) recipes;
     in
     {
       overlays.default = combinedOverlay;
-
-      packages.${system} =
-        builtins.listToAttrs (
-          map
-            (name: {
-              inherit name;
-              value =
-                if name == "linux-cachyos-latest-lto-x86_64-v3"
-                then pkgs.${name}.kernel
-                else pkgs.${name};
-            })
-            packageNames
-        );
-
-      # Only packages enabled for Cachix publishing.
-      # Defaults to enabled when passthru.cache-binary is absent.
-      cachePackages.${system} =
-        builtins.listToAttrs (
-          builtins.filter
-            (entry: entry != null)
-            (
-              map
-                (name:
-                  if cacheBinary name then {
-                    inherit name;
-                    value =
-                      if name == "linux-cachyos-latest-lto-x86_64-v3"
-                      then pkgs.${name}.kernel
-                      else pkgs.${name};
-                  }
-                  else null
-                )
-                packageNames
-            )
-        );
+      packages.${system} = targets;
+      cachePackages.${system} = lib.filterAttrs (name: _: recipes.${name}.cache or true) targets;
 
       nixosModules.default = { ... }: {
         nixpkgs.overlays = [ self.overlays.default ];

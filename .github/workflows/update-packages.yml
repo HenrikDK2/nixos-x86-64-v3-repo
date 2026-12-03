@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "flake.nix"
+      - "lib/**"
       - "pkgs/**"
       - "patches/**"
       - ".github/workflows/build.yml"
