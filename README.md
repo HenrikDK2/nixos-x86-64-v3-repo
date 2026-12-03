@@ -50,5 +50,8 @@ in `pkgs/<name>/default.nix`. See the [Proton recipe](pkgs/proton-cachyos-x86_64
   For example, `"tool-{version}-linux.tar.gz"` selects one Linux archive.
 - CI owns the literal `release` block with `version`, `hash` (downloaded
   archive), and `outHash` (installed tree). An empty `outHash` requests a new measurement.
+- `steamCompatibilityTool.id` installs a Steam tool under its stable ID. The
+  archive directory must match the asset filename without `.tar.xz`, and the
+  VDF must contain that directory name as its quoted tool ID.
 - `postFetch` is optional. Use it when the unpacked archive needs a different
   layout. The updater runs the same transformation as the installed package.
