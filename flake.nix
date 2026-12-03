@@ -35,10 +35,17 @@
       packages.${system} = targets;
       cachePackages.${system} = lib.filterAttrs (name: _: recipes.${name}.cache) targets;
 
-      checks.${system}.recipes = import ./tests/recipes.nix {
-        inherit pkgs tune;
-        packages = targets;
-        cachePackages = self.cachePackages.${system};
+      checks.${system} = {
+        recipes = import ./tests/recipes.nix {
+          inherit pkgs tune;
+          packages = targets;
+          cachePackages = self.cachePackages.${system};
+        };
+
+        kernel-layout = import ./tests/kernel-layout.nix {
+          inherit pkgs;
+          kernel = targets.linux-cachyos-latest-lto-x86_64-v3;
+        };
       };
 
       nixosModules.default = import ./modules {
