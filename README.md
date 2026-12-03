@@ -44,11 +44,14 @@ A prebuilt archive uses the same one-file layout. Define
 `githubReleaseBinary { name = recipeName; repo = "owner/project"; ... }`
 in `pkgs/<name>/default.nix`. See the [Proton recipe](pkgs/proton-cachyos-x86_64-v3/default.nix) for a complete example.
 
-- `assetPattern` matches the entire asset filename. Exactly one asset must match.
-- `versionPattern` matches the entire release tag. Its one capture group becomes
-  the package version. It defaults to the whole tag.
-- `release` is a literal attribute set containing `version`, `tag`, `asset`,
-  `hash` (downloaded archive), and `outHash` (installed tree). CI rewrites
-  this block. An empty `outHash` requests a new measurement.
+- `tag` contains one `{version}` placeholder and defaults to `"{version}"`.
+  CI reads the version from the latest release tag.
+- `asset` is the exact filename, optionally containing `{version}`.
+  For example, `"tool-{version}-linux.tar.gz"` selects one Linux archive.
+- CI owns the literal `release` block with `version`, `hash` (downloaded
+  archive), and `outHash` (installed tree). An empty `outHash` requests a new measurement.
+- `steamCompatibilityTool.id` installs a Steam tool under its stable ID. The
+  archive directory must match the asset filename without `.tar.xz`, and the
+  VDF must contain that directory name as its quoted tool ID.
 - `postFetch` is optional. Use it when the unpacked archive needs a different
   layout. The updater runs the same transformation as the installed package.
