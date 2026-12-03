@@ -1,6 +1,6 @@
 # nixos-x86-64-v3-repo
 
-Packages rebuilt for x86-64-v3, built nightly by CI and cached on Cachix.
+Packages for x86-64-v3. CI checks for updates hourly and publishes selected build outputs to Cachix.
 
 ## Add a package
 
@@ -16,9 +16,10 @@ directory needs only this recipe:
 }
 ```
 
-Stage the file with Git, then run `nix build .#hello-x86_64-v3`.
+Stage the file with Git, then run `nix build .#hello-x86_64-v3`. Run
+`nix flake check` to check the package outputs and compiler-flag handling.
 Recipe arguments come from nixpkgs. Request `inputs` to access flake sources
-or `recipeName` to use the directory name as a derivation's pname.
+or `recipeName` to use the directory name as a derivation’s `pname`.
 
 | Recipe field | Meaning | Default |
 | --- | --- | --- |
@@ -28,10 +29,11 @@ or `recipeName` to use the directory name as a derivation's pname.
 
 `tune settings package` works with an existing derivation or the result of
 `stdenv.mkDerivation`. Enable `c` for C/C++ and `rust` for Rust.
-Each appends the v3 target flags to existing compiler flags. Set `optLevel`
-to request an optimization level (an explicit Cargo release level controls Rust optimization) and `extraCFlags` for package-specific
-C/C++ flags. For Cargo release profiles, use `cargoOptLevel`, `cargoLto`, and `cargoCodegenUnits`. For CMake,
-`cmakeIpo = true` enables interprocedural optimization.
+Both preserve existing compiler flags. Set `optLevel` for the optimization
+level and `extraCFlags` for additional C/C++ flags. For Cargo release
+profiles, use `cargoOptLevel`, `cargoLto`, and `cargoCodegenUnits`. An explicit
+Cargo optimization level takes precedence over `optLevel` for Rust.
+For CMake, `cmakeIpo = true` enables interprocedural optimization.
 
 Mesa shows an upstream override, and Low Latency Layer shows a CMake source
 build. Proton installs a pinned prebuilt archive directly and sets
