@@ -4,8 +4,6 @@ Packages rebuilt for x86-64-v3 (`-O3`, `-march=x86-64-v3`). CI checks for update
 
 ## Usage
 
-Real-world example: [HenrikDK2's NixOS config](https://github.com/HenrikDK2/nixos).
-
 **1. Add the flake and its module**
 
 ```nix
