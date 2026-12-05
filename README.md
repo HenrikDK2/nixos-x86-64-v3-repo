@@ -1,12 +1,60 @@
 # nixos-x86-64-v3-repo
 
-Packages for x86-64-v3. CI checks for updates hourly and publishes selected build outputs to Cachix.
+Packages rebuilt for x86-64-v3 (`-O3`, `-march=x86-64-v3`). CI checks for updates hourly and pushes builds to Cachix, so you don't compile locally.
 
-## Add a package
+## Usage
 
-Create `pkgs/<name>/default.nix`. The directory name becomes the overlay
-attribute and flake build target. For example, a new `hello-x86_64-v3`
-directory needs only this recipe:
+Real-world example: [HenrikDK2's NixOS config](https://github.com/HenrikDK2/nixos).
+
+**1. Add the flake and its module**
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixos-x86-64-v3-repo = {
+      url = "github:HenrikDK2/nixos-x86-64-v3-repo";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { nixpkgs, nixos-x86-64-v3-repo, ... }: {
+    nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+      modules = [
+        nixos-x86-64-v3-repo.nixosModules.default  # overlay + Cachix cache
+        ./configuration.nix
+      ];
+    };
+  };
+}
+```
+
+**2. Use the packages by name**
+
+```nix
+# Kernel
+boot.kernelPackages = pkgs.linux-cachyos-latest-lto-x86_64-v3;
+
+# Mesa (needs a CPU with AVX2: Haswell / Zen 1 or newer)
+hardware.graphics.package = pkgs.mesa-x86_64-v3;
+
+# Anything else
+environment.systemPackages = [ pkgs.lookapp-lto-x86_64-v3 ];
+```
+
+## Packages
+
+Everything in [`pkgs/`](pkgs):
+
+- `linux-cachyos-latest-lto-x86_64-v3`
+- `lookapp-lto-x86_64-v3`
+- `mesa-x86_64-v3`
+- `proton-cachyos-x86_64-v3`
+
+## Adding a package
+
+Create `pkgs/<name>/default.nix`. The folder name becomes the package name.
 
 ```nix
 { hello, tune }:
@@ -16,42 +64,20 @@ directory needs only this recipe:
 }
 ```
 
-Stage the file with Git, then run `nix build .#hello-x86_64-v3`. Run
-`nix flake check` to check the package outputs and compiler-flag handling.
-Recipe arguments come from nixpkgs. Request `inputs` to access flake sources
-or `recipeName` to use the directory name as a derivation’s `pname`.
+Then `git add` it and run `nix build .#<name>`. Push to `main` and CI does the rest.
 
-| Recipe field | Meaning | Default |
-| --- | --- | --- |
-| `package` | Value exposed by the overlay, usually a derivation | Required |
-| `buildTarget` | Function selecting a buildable derivation from that value | Identity |
-| `cache` | Include the build target in Cachix publication | `true` |
+`tune` options:
 
-`tune settings package` works with an existing derivation or the result of
-`stdenv.mkDerivation`. Enable `c` for C/C++ and `rust` for Rust.
-Both preserve existing compiler flags. Set `optLevel` for the optimization
-level and `extraCFlags` for additional C/C++ flags. For Cargo release
-profiles, use `cargoOptLevel`, `cargoLto`, and `cargoCodegenUnits`. An explicit
-Cargo optimization level takes precedence over `optLevel` for Rust.
-For CMake, `cmakeIpo = true` enables interprocedural optimization.
+| Option | Meaning |
+| --- | --- |
+| `c = true` / `rust = true` | Apply flags to C/C++ / Rust builds |
+| `optLevel` | Optimization level (`-O3`) |
+| `extraCFlags` | Extra C/C++ flags |
+| `cargoOptLevel`, `cargoLto`, `cargoCodegenUnits` | Cargo release profile |
+| `cmakeIpo = true` | CMake interprocedural optimization |
 
-Mesa shows an upstream override. The kernel exposes its upstream package set and uses
-`buildTarget = packages: packages.kernel;` to select the derivation.
+Recipe arguments come from nixpkgs. Also available: `inputs` (flake sources) and `recipeName` (the folder name).
 
-### GitHub release binaries
+Optional recipe fields: `cache = false` skips Cachix, and `buildTarget` picks which derivation to build (the kernel uses it).
 
-A prebuilt archive uses the same one-file layout. Define
-`githubReleaseBinary { name = recipeName; repo = "owner/project"; ... }`
-in `pkgs/<name>/default.nix`. See the [Proton recipe](pkgs/proton-cachyos-x86_64-v3/default.nix) for a complete example.
-
-- `tag` contains one `{version}` placeholder and defaults to `"{version}"`.
-  CI reads the version from the latest release tag.
-- `asset` is the exact filename, optionally containing `{version}`.
-  For example, `"tool-{version}-linux.tar.gz"` selects one Linux archive.
-- CI owns the literal `release` block with `version`, `hash` (downloaded
-  archive), and `outHash` (installed tree). An empty `outHash` requests a new measurement.
-- `steamCompatibilityTool.id` installs a Steam tool under its stable ID. The
-  archive directory must match the asset filename without `.tar.xz`, and the
-  VDF must contain that directory name as its quoted tool ID.
-- `postFetch` is optional. Use it when the unpacked archive needs a different
-  layout. The updater runs the same transformation as the installed package.
+Prebuilt release archives (like Proton) use `githubReleaseBinary`. See [the Proton recipe](pkgs/proton-cachyos-x86_64-v3/default.nix).
