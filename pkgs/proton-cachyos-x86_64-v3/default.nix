@@ -8,9 +8,9 @@ githubReleaseBinary {
 
   # CI owns the pin. hash checks the archive and outHash checks the Steam tree.
   release = {
-    version = "11.0-20261015";
-    hash = "sha256-TxJb19LHJNx9LQVTykLxjGcCKmAG6GKf5/eNFgqevfs=";
-    outHash = "sha256-Ywz9BraAoWMnGw5jn89uGs+zuJdLp+8FPIqRlyfdeyc=";
+    version = "11.0-20261203";
+    hash = "sha256-81GiyylbgexgKtoL9WND2oI8Sb2FYsloA2L3BY7okuI=";
+    outHash = "sha256-APC6hb0mQ1paiTToqcKcGDBihxJEkJ18zpkHS58XJhk=";
   };
 
   # Steam and Faugus select the tool by this stable ID across Proton updates.
