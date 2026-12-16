@@ -1,5 +1,7 @@
 { lib }:
 
+let flags = import ./flags.nix; in
+
 # Apply compiler settings after constructing or overriding the base package.
 { c ? false, rust ? false, optLevel ? null, extraCFlags ? [],
   cargoOptLevel ? null, cargoLto ? null, cargoCodegenUnits ? null, cmakeIpo ? false }:
@@ -8,8 +10,8 @@ package.overrideAttrs (old:
   let
     env = old.env or {};
     nativeFlags = lib.optional (optLevel != null) "-O${toString optLevel}"
-      ++ [ "-march=x86-64-v3" "-mtune=generic" ] ++ extraCFlags;
-    rustFlags = [ "-C target-cpu=x86-64-v3" ]
+      ++ flags.c ++ extraCFlags;
+    rustFlags = [ flags.rust ]
       ++ lib.optional (optLevel != null && cargoOptLevel == null) "-C opt-level=${toString optLevel}";
     append = name: flags:
       lib.concatStringsSep " " (lib.filter (s: s != "") (

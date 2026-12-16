@@ -64,7 +64,7 @@ Everything in [`pkgs/`](pkgs):
 - `lookapp-lto-x86_64-v3`
 - `mesa-x86_64-v3`
 - `proton-cachyos-x86_64-v3`
-- `stilraPackages` (Stilra's components; no extra compiler tuning)
+- `stilraPackages` (Stilra's components, built with `-C target-cpu=x86-64-v3` through Stilra's `lib.overlayWith`; needs a Stilra revision that provides it)
 
 ## How updates flow
 
@@ -116,3 +116,11 @@ Recipe arguments come from nixpkgs. Also available: `inputs` (flake sources) and
 Optional recipe fields: `cache = false` skips Cachix, and `buildTarget` picks which derivation to build (the kernel uses it).
 
 Prebuilt release archives (like Proton) use `githubReleaseBinary`. See [the Proton recipe](pkgs/proton-cachyos-x86_64-v3/default.nix).
+
+## Adding a recipe
+
+Every recipe must carry the x86-64-v3 flags (`lib/flags.nix`, applied by
+`lib/tune.nix`). `nix flake check` fails for a compiled recipe without them
+(`lib/v3-check.nix`). A recipe that is already built for x86-64-v3 upstream
+declares `upstreamV3 = "reason"`: today the CachyOS kernel and the prebuilt
+Proton archive.

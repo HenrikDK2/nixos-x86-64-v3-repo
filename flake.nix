@@ -59,7 +59,7 @@
 
       checks.${system} = {
         recipes = import ./tests/recipes.nix {
-          inherit pkgs tune;
+          inherit pkgs tune recipes;
           packages = targets;
           cachePackages = self.cachePackages.${system};
         };

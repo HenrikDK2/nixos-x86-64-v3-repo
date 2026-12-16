@@ -26,4 +26,5 @@ in
     });
   });
   buildTarget = packages: packages.kernel;
+  upstreamV3 = "CachyOS kernel built upstream for x86_64-v3 (linuxPackages-cachyos-latest-lto-x86_64-v3)";
 }

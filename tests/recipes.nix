@@ -1,9 +1,10 @@
-{ pkgs, tune, packages, cachePackages }:
+{ pkgs, tune, recipes, packages, cachePackages }:
 
 let
   kernel = "linux-cachyos-latest-lto-x86_64-v3";
   cacheMatchesPackages = name: cachePackages.${name}.drvPath == packages.${name}.drvPath;
 in
+assert import ../lib/v3-check.nix { inherit (pkgs) lib; } recipes;
 assert packages.${kernel}.drvPath == pkgs.${kernel}.kernel.drvPath;
 assert packages ? proton-cachyos-x86_64-v3 && !(cachePackages ? proton-cachyos-x86_64-v3);
 assert builtins.all cacheMatchesPackages (builtins.attrNames cachePackages);

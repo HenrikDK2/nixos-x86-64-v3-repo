@@ -1,5 +1,7 @@
 { githubReleaseBinary, recipeName }:
 
+# Upstream ships this build prebuilt for x86-64-v3; nothing compiles here.
+{ upstreamV3 = "prebuilt CachyOS x86_64_v3 release archive"; } //
 githubReleaseBinary {
   name = recipeName;
   repo = "CachyOS/proton-cachyos";
