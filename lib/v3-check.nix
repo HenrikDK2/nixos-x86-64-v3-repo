@@ -7,9 +7,14 @@ let
   flags = import ./flags.nix;
   has = needle: drv: name:
     lib.hasInfix needle (toString (drv.env.${name} or drv.${name} or ""));
+  carriesRust = drv: has flags.rust drv "RUSTFLAGS";
+  carriesC = drv: lib.all (flag: has flag drv "NIX_CFLAGS_COMPILE") flags.c;
+  # A Cargo build (RUSTFLAGS set) must carry both: its build scripts compile C
+  # through the cc crate. Other builds must carry the C flags.
   carriesV3 = drv:
-    has flags.rust drv "RUSTFLAGS"
-    || lib.all (flag: has flag drv "NIX_CFLAGS_COMPILE") flags.c;
+    if drv ? RUSTFLAGS || (drv.env or {}) ? RUSTFLAGS
+    then carriesRust drv && carriesC drv
+    else carriesC drv;
   # Component sets (Stilra) expose each compiled derivation and its Cargo
   # dependency layer through passthru; a plain package is checked itself.
   compiled = package:
