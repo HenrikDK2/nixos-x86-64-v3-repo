@@ -1,0 +1,43 @@
+name: Promote
+
+# Moves main to the newest staged commit whose cached packages are all in
+# Cachix, then pins them (.github/scripts/promote.sh). Called by both lanes
+# when they finish; safe to run any time.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One promoter at a time. A pending one may be replaced by a newer one,
+    # which decides from the same cache state.
+    concurrency:
+      group: promote
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Cachix for pinning
+        uses: cachix/cachix-action@v17
+        with:
+          name: nixos-x86-64-v3-repo
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Fast-forward main to the newest fully cached commit
+        run: bash .github/scripts/promote.sh

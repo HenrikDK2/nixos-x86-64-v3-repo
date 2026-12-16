@@ -1,10 +1,28 @@
 name: Update packages
 
+# Two lanes, one rule: main only ever points at a revision whose cached
+# packages are all in Cachix (promote.sh), so consumers never compile them.
+#
+#   Fast lane (this workflow, hourly or on demand): stage updates on
+#   `staging` (stage-updates.sh), build every cached package except the
+#   kernel, promote.
+#   Kernel lane (build-kernel.yml, started from here): build the kernel of the
+#   newest staged commit (2-3 hours), promote.
+#
+# stage-updates.sh puts the inputs that change the kernel (nixpkgs and the
+# CachyOS kernel flake) in the last commit, so Stilra, lookapp and Proton
+# updates reach main without waiting for the kernel. Mesa is built from
+# nixpkgs and moves with that last commit. See docs/capacity.md.
+
 on:
   workflow_dispatch:
   schedule:
     # Off the hour: ":00" is the most congested slot and runs get delayed or dropped.
     - cron: "21 * * * *"
+  # Sent by Stilra's CI on push to main, so a Stilra change is picked up
+  # within build time instead of at the next hourly run.
+  repository_dispatch:
+    types: [stilra-updated]
   push:
     branches: [main]
     paths:
@@ -16,13 +34,16 @@ on:
       - "pkgs/**"
       - "patches/**"
       - ".github/workflows/build.yml"
+      - ".github/workflows/build-kernel.yml"
+      - ".github/workflows/promote.yml"
       - ".github/workflows/update-packages.yml"
 
 permissions:
   contents: write
+  actions: write
 
-# Never run two updaters at once (scheduled + push, etc.).
-# build and promote run inside this same run, so they never overlap either.
+# Never run two fast lanes at once (scheduled + push, etc.). The kernel lane
+# has its own group, so a kernel build never holds this one.
 concurrency:
   group: update-packages
   cancel-in-progress: false
@@ -33,8 +54,10 @@ jobs:
     timeout-minutes: 30
 
     outputs:
-      changed: ${{ steps.commit.outputs.changed }}
-      sha: ${{ steps.commit.outputs.sha }}
+      base: ${{ steps.stage.outputs.base }}
+      light: ${{ steps.stage.outputs.light }}
+      head: ${{ steps.stage.outputs.head }}
+      changed: ${{ steps.stage.outputs.changed }}
 
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -50,57 +73,12 @@ jobs:
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Runs on every trigger (schedule, manual and push).
-      - name: Update flake inputs
-        run: nix flake update
-
-      - name: Update package releases
-        run: nix develop .#release-updater --command python .github/scripts/update-releases.py
-
-      # Runs even if some packages failed, so successful updates are not lost.
-      # Commits locally and pushes to `staging` ONLY. main moves in the
-      # promote job, after the build has succeeded and been pushed to Cachix.
-      - name: Commit updates
-        id: commit
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          # Defaults: no changes, and build whatever main currently is.
-          echo "changed=false" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add -- flake.lock ':(glob)pkgs/*/default.nix'
-
-          if git diff --cached --quiet; then
-            echo "No updates available."
-            exit 0
-          fi
-
-          # Separate commits keep flake.lock bumps distinguishable from releases.
-          if ! git diff --cached --quiet -- flake.lock; then
-            echo "flake.lock changed"
-            git commit -m "Update flake inputs" -- flake.lock
-          fi
-
-          if ! git diff --cached --quiet; then
-            echo "Package release pins changed:"
-            git diff --cached --name-only
-            body="$(cat "$RUNNER_TEMP/updated.txt" 2>/dev/null || true)"
-            git commit -m "Update package releases" -m "$body"
-          fi
-
-          # Publish to a staging branch only. Nothing here touches main.
-          if git push --force origin HEAD:refs/heads/staging; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "::error::Could not push staging branch"
-          exit 1
+      # Commits locally and pushes to `staging` ONLY. main moves in promote,
+      # after the builds are in Cachix. Successful updates are staged even if
+      # some release update failed.
+      - name: Stage updates
+        id: stage
+        run: bash .github/scripts/stage-updates.sh
 
       - name: Fail if any package failed to update
         if: ${{ !cancelled() }}
@@ -112,56 +90,54 @@ jobs:
             exit 1
           fi
 
-  # Scheduled runs build only when the updater staged something. Push and
-  # manual runs always build. `!cancelled()` lets the build run even if one
-  # package failed to update, so good updates still ship.
-  # strict: true makes the build fail if ANY package fails to build or push,
-  # which blocks the promote job below.
-  build:
+  # Scheduled and dispatched runs build only when something was staged.
+  # Push and manual runs always build (main itself may be new).
+  kernel-lane:
     needs: update
     if: >-
-      ${{ !cancelled() &&
-          needs.update.outputs.sha != '' &&
-          (github.event_name != 'schedule' || needs.update.outputs.changed == 'true') }}
+      ${{ !cancelled() && needs.update.outputs.head != '' &&
+          (needs.update.outputs.changed == 'true' ||
+           github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the kernel lane
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build-kernel.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # The staged commits without the nixpkgs/kernel bump: promotable while the
+  # kernel lane is still busy with the last commit.
+  build-light:
+    needs: update
+    if: >-
+      ${{ !cancelled() && needs.update.outputs.light != '' &&
+          needs.update.outputs.light != needs.update.outputs.base &&
+          needs.update.outputs.light != needs.update.outputs.head }}
     uses: ./.github/workflows/build.yml
     with:
-      ref: ${{ needs.update.outputs.sha }}
+      ref: ${{ needs.update.outputs.light }}
+      exclude: '["linux-cachyos-latest-lto-x86_64-v3"]'
       strict: true
     secrets: inherit
 
-  # Only reached when everything built and was pushed to Cachix.
-  # Fast-forwards main to the exact commit that was built.
-  promote:
-    needs: [update, build]
+  build-head:
+    needs: update
     if: >-
-      ${{ !cancelled() &&
-          needs.update.outputs.changed == 'true' &&
-          needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+      ${{ !cancelled() && needs.update.outputs.head != '' &&
+          (needs.update.outputs.changed == 'true' ||
+           github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.update.outputs.head }}
+      exclude: '["linux-cachyos-latest-lto-x86_64-v3"]'
+      strict: true
+    secrets: inherit
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          ref: main
-          fetch-depth: 0
-
-      - name: Fast-forward main to the built commit
-        shell: bash
-        env:
-          SHA: ${{ needs.update.outputs.sha }}
-        run: |
-          git fetch origin refs/heads/staging
-
-          if [[ "$(git rev-parse FETCH_HEAD)" != "$SHA" ]]; then
-            echo "::error::staging no longer points at the built commit; skipping."
-            exit 1
-          fi
-
-          if ! git merge-base --is-ancestor origin/main "$SHA"; then
-            echo "::error::main moved while building; the next run will redo this on top of it."
-            exit 1
-          fi
-
-          git push origin "$SHA:refs/heads/main"
+  # Stateless: promotes whatever is fully cached, so a failed head build
+  # still lets the light commit through.
+  promote:
+    needs: [update, build-light, build-head]
+    if: ${{ !cancelled() && needs.update.outputs.changed == 'true' }}
+    uses: ./.github/workflows/promote.yml
+    secrets: inherit

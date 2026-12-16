@@ -1,0 +1,63 @@
+name: Build kernel
+
+# The kernel lane. The kernel takes 2-3 hours on the 4-vCPU runner, so it
+# runs here, in its own concurrency group, instead of holding up "Update
+# packages" (Mesa, Stilra, lookapp, Proton). Started by "Update packages"
+# after it stages something; builds the kernel of the newest staged commit
+# and then promotes. While it runs, main keeps the last fully cached
+# revision plus any staged commits that do not change the kernel.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One kernel build at a time. GitHub keeps one pending run and replaces it
+# with newer requests, so the next build always takes the newest staging.
+concurrency:
+  group: build-kernel
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the newest staged commit
+        id: ref
+        run: |
+          git fetch -q origin staging || true
+          sha=$(git rev-parse origin/main)
+          if staging=$(git rev-parse -q --verify origin/staging) &&
+             git merge-base --is-ancestor "$sha" "$staging"; then
+            sha=$staging
+          fi
+          git log -1 --format='Building the kernel of %h %s' "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      packages: '["linux-cachyos-latest-lto-x86_64-v3"]'
+      strict: true
+      # GitHub-hosted jobs stop at 360 minutes.
+      timeout: 350
+    secrets: inherit
+
+  promote:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: ./.github/workflows/promote.yml
+    secrets: inherit
