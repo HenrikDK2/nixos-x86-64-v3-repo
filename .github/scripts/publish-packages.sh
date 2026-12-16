@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
+# publish-packages.sh NAME [CHECK...]
+# Build a cached package, build the flake checks that guard it (from
+# discover-packages.sh), and only then hand it to push-to-cache.sh.
 set -euo pipefail
 
-package=$(jq -Rn --arg name "${1:?expected a package name}" '$name')
+name=${1:?expected a package name}
+shift
+package=$(jq -Rn --arg name "$name" '$name')
 # ^* includes non-default outputs such as kernel modules and headers.
 outputs=$(nix build ".#cachePackages.x86_64-linux.${package}^*" \
   --no-link --print-out-paths --print-build-logs)
 [[ -n "$outputs" ]]
-paths=()
-while IFS= read -r path; do
-  [[ "$path" == *-debug ]] || paths+=("$path")
-done <<< "$outputs"
+mapfile -t paths <<< "$outputs"
 
-if (( ${#paths[@]} )); then
-  cachix push nixos-x86-64-v3-repo "${paths[@]}"
-fi
+for check in "$@"; do
+  echo "Check: $check"
+  nix build --no-link --print-build-logs ".#checks.x86_64-linux.$check"
+done
+
+bash "$(dirname "$0")/push-to-cache.sh" push "$name" "${paths[@]}"
