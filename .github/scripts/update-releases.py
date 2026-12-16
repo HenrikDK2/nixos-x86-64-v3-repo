@@ -124,11 +124,30 @@ def update(name, rule, source_root):
     return f"{name} {old.get('version', 'new')} -> {pin['version']}"
 
 
+def copy_tracked(dest):
+    # `nix flake metadata` no longer copies the flake into the store (lazy
+    # trees), so its `path` may not exist. Copy the files the flake sees:
+    # tracked files as they are in the work tree, including the fresh flake.lock.
+    files = run("git", "ls-files", "-z").split("\0")
+    for name in filter(None, files):
+        source = Path(name)
+        if not source.exists() and not source.is_symlink():
+            continue
+        target = Path(dest, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            target.symlink_to(os.readlink(source))
+        else:
+            shutil.copy2(source, target)
+
+
 def main():
     runner = Path(os.environ["RUNNER_TEMP"])
     updates, failures = [], []
     rules = json.loads(run("nix", "eval", "--json", f".#releaseUpdates.{SYSTEM}"))
-    source_root = json.loads(run("nix", "flake", "metadata", "--json"))["path"]
+    source_dir = tempfile.TemporaryDirectory()
+    source_root = source_dir.name
+    copy_tracked(source_root)
     for name, rule in rules.items():
         print(f"::group::Updating {name}", flush=True)
         try:
@@ -139,6 +158,7 @@ def main():
             failures.append(name)
         finally:
             print("::endgroup::", flush=True)
+    source_dir.cleanup()
     for filename, rows in [("updated.txt", updates), ("failed.txt", failures)]:
         (runner / filename).write_text("".join(row + "\n" for row in rows))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
