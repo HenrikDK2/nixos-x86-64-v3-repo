@@ -115,6 +115,16 @@ push() {
 pin() {
   local name=$1 path=$2
   has_narinfo "$cache_url" "$path" || die "$name: $path is not in $cache_name; not pinning"
+
+  # Cachix needs the output and its closure in this runner's Nix store.
+  # Realise the exact output from signed caches, with all builds disabled.
+  nix-store --realise "$path" \
+    --option substitute true \
+    --option substituters "$cache_url $upstream_url" \
+    --option max-jobs 0 \
+    --option builders '' >/dev/null ||
+    die "$name: could not substitute $path; not pinning"
+
   pin_path "$name" "$path"
 }
 

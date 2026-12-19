@@ -19,12 +19,21 @@ readonly upstream_url=https://cache.nixos.org
 readonly max_candidates="${MAX_CANDIDATES:-8}"
 scripts=$(cd "$(dirname "$0")" && pwd)
 
+reconcile_main_pins() {
+  local rev
+  git fetch -q origin main
+  rev=$(git rev-parse FETCH_HEAD)
+  echo "Reconciling Cachix pins for main@$rev"
+  bash "$scripts/push-to-cache.sh" pin-all "git+file://$PWD?rev=$rev"
+}
+
 git fetch -q origin main staging || git fetch -q origin main
 main=$(git rev-parse origin/main)
 staging=$(git rev-parse -q --verify origin/staging || true)
 
 if [[ -z "$staging" ]] || ! git merge-base --is-ancestor "$main" "$staging"; then
   echo "staging does not descend from main; nothing to promote."
+  reconcile_main_pins
   exit 0
 fi
 
@@ -67,6 +76,7 @@ done < <(git rev-list --first-parent --ancestry-path --max-count="$max_candidate
 
 if [[ -z "$target" ]]; then
   echo "No staged commit is fully cached yet; main stays at $(git log -1 --format='%h %s' "$main")."
+  reconcile_main_pins
   exit 0
 fi
 
@@ -76,4 +86,4 @@ echo "main -> $(git log -1 --format='%h %s' "$target")" | tee -a "${GITHUB_STEP_
 
 # Protect what main now uses (and, through --keep-revisions 2, the previous
 # main) from Cachix garbage collection.
-bash "$scripts/push-to-cache.sh" pin-all "git+file://$PWD?rev=$target"
+reconcile_main_pins
